@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,18 +40,20 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import androidx.compose.material3.Switch
 
 @Composable
-fun SensorDashboard(viewModel: SensorViewModel = viewModel()) {
+fun SensorDashboard(
+    viewModel: SensorViewModel = viewModel(),
+    contentPadding: PaddingValues = PaddingValues()
+) {
     val samples by viewModel.samples.collectAsState()
     val latest by viewModel.latestSample.collectAsState()
-    val isCollecting by viewModel.isCollecting.collectAsState()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .padding(contentPadding)
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -75,23 +78,6 @@ fun SensorDashboard(viewModel: SensorViewModel = viewModel()) {
                 value = latest?.gyroscope,
                 accent = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Datenerfassung",
-                style = MaterialTheme.typography.titleMedium
-            )
-
-            Switch(
-                checked = isCollecting,
-
-                onCheckedChange = { enabled ->
-
-                    if (enabled) {
-                        viewModel.startCollection()
-                    } else {
-                        viewModel.stopCollection()
-                    }
-                }
             )
         }
 
@@ -120,7 +106,8 @@ fun SensorDashboard(viewModel: SensorViewModel = viewModel()) {
 
         Text(
             text = "Letzte Einträge",
-            style = MaterialTheme.typography.titleMedium
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White
         )
         HistoryList(samples = samples)
     }
