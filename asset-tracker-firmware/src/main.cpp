@@ -1,133 +1,100 @@
 /*
- * LocCheck Asset Tracker — Firmware
- * Liest den BMA456-Beschleunigungssensor und schickt die Rohdaten (X/Y/Z in g)
- * periodisch per MQTT über das BG96-Mobilfunkmodem an einen Broker.
+ * LocCheck Asset Tracker — MQTT-Firmware (kurs-konform)
+ * Sendet BMA456-Beschleunigung als JSON an den Kurs-Broker.
  *
- * Board: Arduino MKR Zero (ATSAMD21)
- * Ablauf:
- *   setup() : Sensor + Modem hochfahren -> ins Netz -> MQTT verbinden (einmalig)
- *   loop()  : alle PUBLISH_INTERVAL_MS eine Messung lesen und publishen
+ * Vorgaben aus "Connectivity Asset Tracker.pdf":
+ *   Broker : sr-labor.ddns.net:1889  (Mosquitto)
+ *   Team   : NullPointerSociety  (Login + Haupttopic)
+ *   Payload: JSON, UNIX-Zeitstempel
+ *
+ * WICHTIG: Das Board erreicht den Internet-Broker nur ueber LTE-M -> es muss
+ * eine SIM-Karte stecken (APN unten). Ohne SIM bleibt es bei der Registrierung
+ * stehen (kein Senden moeglich).
  */
 
 #include <Arduino.h>
 #include <CM_BMA456.h>
 #include <CM_BG96.h>
 #include <CM_BG96_MQTT.h>
+#include "secrets.h"   // MQTT-Login (NICHT im Git, siehe secrets.example.h)
 
-// ============================================================================
-//  >>> HIER DEINE WERTE EINTRAGEN <<<
-// ============================================================================
-static const char* APN        = "iot.1nce.net";        // APN deiner SIM-Karte
-static const char* BROKER     = "broker.example.com";  // MQTT-Broker (Host/IP)
-static const uint16_t MQTT_PORT = 1883;                 // MQTT-Port (meist 1883)
-static const char* MQTT_USER  = nullptr;               // Benutzer, oder nullptr (anonym)
-static const char* MQTT_PASS  = nullptr;               // Passwort, oder nullptr
-static const char* TOPIC      = "loccheck/accel";      // Topic zum Senden
+// --- Kurs-Vorgaben / Zugangsdaten ---
+static const char* APN        = "iot.1nce.net";        // SIM-APN (1NCE)
+static const char* BROKER     = "sr-labor.ddns.net";   // Kurs-Broker
+static const uint16_t MQTT_PORT = 1889;
+static const char* MQTT_USER  = SECRET_MQTT_USER;       // aus secrets.h
+static const char* MQTT_PASS  = SECRET_MQTT_PASS;       // aus secrets.h
+static const char* TOPIC      = "NullPointerSociety/sensor/accel";
 
-static const unsigned long PUBLISH_INTERVAL_MS = 1000; // Sende-Intervall (1 s)
-// ============================================================================
-
-// BMA456: Standard-Bereich ist 4G -> 16384 LSB pro g (siehe CM_BMA456.h)
-static const float ACCEL_LSB_PER_G = 16384.0f;
+static const unsigned long PUBLISH_INTERVAL_MS = 1000; // 1 Hz
+static const float ACCEL_LSB_PER_G = 8192.0f;          // 4G: 1g = 8192 LSB
 
 CM_BG96      modem;
 CM_BG96_MQTT mqtt(modem);
 CM_BMA456    imu;
-
 unsigned long lastPublish = 0;
 
-// Bei einem nicht behebbaren Fehler: Meldung ausgeben und anhalten.
 void halt(const char* msg) {
-  Serial.print("FEHLER: ");
-  Serial.println(msg);
+  Serial.print("FEHLER: "); Serial.println(msg);
   while (true) { delay(1000); }
 }
 
-// Stellt die MQTT-Verbindung (neu) her. true = verbunden.
 bool connectMqtt() {
-  Serial.println("Verbinde mit MQTT-Broker...");
+  Serial.println("Verbinde mit Broker...");
   if (mqtt.connect(BROKER, MQTT_PORT, modem.getIMEI(), MQTT_USER, MQTT_PASS)) {
-    Serial.println("MQTT verbunden.");
-    return true;
+    Serial.println("MQTT verbunden."); return true;
   }
-  Serial.println("MQTT-Verbindung fehlgeschlagen.");
-  return false;
+  Serial.println("MQTT-Connect fehlgeschlagen."); return false;
 }
 
 void setup() {
   Serial.begin(115200);
   while (!Serial) { ; }
-  Serial.println("=== LocCheck Asset Tracker startet ===");
+  Serial.println("=== LocCheck MQTT (NullPointerSociety) ===");
 
-  // 1) Sensor
   imu.setDebugStream(&Serial);
-  if (!imu.begin()) {
-    halt("BMA456 konnte nicht initialisiert werden (Verkabelung pruefen).");
-  }
-  Serial.println("BMA456 bereit.");
+  if (!imu.begin()) halt("BMA456 init fehlgeschlagen.");
 
-  // 2) Modem hochfahren
   modem.setDebugStream(&Serial);
   mqtt.setDebugStream(&Serial);
-  if (!modem.powerOn()) {
-    halt("BG96 antwortet nicht.");
-  }
-  Serial.print("IMEI: ");
-  Serial.println(modem.getIMEI());
+  if (!modem.powerOn()) halt("BG96 antwortet nicht.");
+  Serial.print("IMEI: "); Serial.println(modem.getIMEI());
 
-  // 3) Ins Mobilfunknetz
-  modem.setNetworkMode(CM_BG96_NetMode::LTE_M);   // LTE-M (Neustart ~8 s)
+  modem.setNetworkMode(CM_BG96_NetMode::LTE_M);
   modem.setAPN(APN);
-  Serial.println("Warte auf Netz-Registrierung (bis zu 3 Min)...");
-  if (!modem.waitForRegistration()) {
-    halt("Netz-Registrierung fehlgeschlagen (SIM/Empfang pruefen).");
-  }
-  Serial.print("Signalqualitaet (CSQ): ");
-  Serial.println(modem.getSignalQuality());
+  Serial.println("Warte auf Netz-Registrierung (braucht SIM!)...");
+  if (!modem.waitForRegistration()) halt("Registrierung fehlgeschlagen (SIM/Empfang?).");
+  Serial.print("Signal (CSQ): "); Serial.println(modem.getSignalQuality());
 
-  // 4) IP-Kontext + MQTT
-  if (!modem.activateContext()) {
-    halt("IP-Kontext konnte nicht aktiviert werden.");
-  }
-  if (!connectMqtt()) {
-    halt("Konnte nicht mit dem Broker verbinden.");
-  }
-
-  Serial.println("Setup fertig. Sende jetzt Sensordaten...");
+  if (!modem.activateContext()) halt("IP-Kontext fehlgeschlagen.");
+  if (!connectMqtt()) halt("Broker nicht erreichbar.");
+  Serial.println("Setup fertig — sende Daten.");
 }
 
 void loop() {
   unsigned long now = millis();
-  if (now - lastPublish < PUBLISH_INTERVAL_MS) {
-    return;
-  }
+  if (now - lastPublish < PUBLISH_INTERVAL_MS) return;
   lastPublish = now;
 
-  // Beschleunigung lesen
   int16_t x, y, z;
-  if (!imu.read(x, y, z)) {
-    Serial.println("Lesefehler vom BMA456.");
-    return;
-  }
-
-  // In g umrechnen
+  if (!imu.read(x, y, z)) { Serial.println("Lesefehler BMA456"); return; }
   float xg = x / ACCEL_LSB_PER_G;
   float yg = y / ACCEL_LSB_PER_G;
   float zg = z / ACCEL_LSB_PER_G;
 
-  // Payload als CSV bauen:  zeit_ms,x,y,z
-  char payload[64];
-  snprintf(payload, sizeof(payload), "%lu,%.3f,%.3f,%.3f", now, xg, yg, zg);
+  // JSON-Payload nach Kurs-Konvention (timestamp = Sekunden seit Boot;
+  // echte UNIX-Zeit liefert das Modem nach Registrierung via NITZ).
+  char payload[160];
+  snprintf(payload, sizeof(payload),
+    "{\"user\":\"NullPointerSociety\",\"topic\":\"sensor/accel\","
+    "\"x\":%.4f,\"y\":%.4f,\"z\":%.4f,\"unit\":\"g\",\"timestamp\":%lu}",
+    xg, yg, zg, now / 1000UL);
 
-  // Senden — bei Fehler einmal neu verbinden und erneut versuchen
   if (!mqtt.publish(TOPIC, payload)) {
-    Serial.println("Publish fehlgeschlagen — versuche reconnect...");
+    Serial.println("Publish fehlgeschlagen — reconnect...");
     mqtt.disconnect();
-    if (connectMqtt()) {
-      mqtt.publish(TOPIC, payload);
-    }
+    if (connectMqtt()) mqtt.publish(TOPIC, payload);
   } else {
-    Serial.print("gesendet: ");
-    Serial.println(payload);
+    Serial.print("gesendet: "); Serial.println(payload);
   }
 }

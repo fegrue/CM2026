@@ -77,21 +77,24 @@ bool CM_BG96::powerOn() {
     pinMode(CM_BG96_PIN_PWRK,     OUTPUT);
     pinMode(CM_BG96_PIN_RESET,    OUTPUT);
 
+    // Robuster Start mit definiertem Zustand: Rail erst AUS (Modem garantiert
+    // aus), dann AN und GENAU EIN Einschalt-Puls. Verhindert, dass ein bereits
+    // laufendes Modem versehentlich wieder ausgeschaltet wird.
     digitalWrite(CM_BG96_PIN_RESET,    LOW);
     digitalWrite(CM_BG96_PIN_PWRK,     LOW);
+    digitalWrite(CM_BG96_PIN_POWER_EN, LOW);
+    delay(2000);
     digitalWrite(CM_BG96_PIN_POWER_EN, HIGH);
 
     Serial1.begin(115200);
-    delay(500);
+    delay(1000);
 
-    if (!_testAT()) {
-        _log("Modem not responding — toggling PWRK");
-        digitalWrite(CM_BG96_PIN_PWRK, HIGH);
-        delay(600);
-        digitalWrite(CM_BG96_PIN_PWRK, LOW);
-        delay(6000);
-        _readResponse(_respBuf, sizeof(_respBuf), 0); // drain startup banner
-    }
+    // Einschalt-Puls (PWRK), dann Boot (RDY/APP RDY) abwarten
+    digitalWrite(CM_BG96_PIN_PWRK, HIGH);
+    delay(700);
+    digitalWrite(CM_BG96_PIN_PWRK, LOW);
+    delay(8000);
+    _readResponse(_respBuf, sizeof(_respBuf), 0); // Boot-Banner leeren
 
     if (!_testAT()) {
         _log("powerOn failed: no AT response");
