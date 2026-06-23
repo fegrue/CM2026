@@ -13,8 +13,11 @@ object ActivityClassifier {
     //   p=1 → LAUFEN
     // Anpassen falls die Reihenfolge in WEKA anders war.
     private val LABEL_MAP = arrayOf(
+        ActivityLabel.AUTO,
+        ActivityLabel.LAUFEN,
         ActivityLabel.STILLSTAND,
-        ActivityLabel.LAUFEN
+        ActivityLabel.RENNEN,
+        ActivityLabel.RADFAHREN
     )
 
     fun classify(features: FloatArray): ActivityLabel {
@@ -25,14 +28,10 @@ object ActivityClassifier {
 
     // Von WEKA J48 generierter Entscheidungsbaum (unverändert übernommen)
     private fun wekaClassify(i: Array<Any?>): Double {
+
+
         var p = Double.NaN
-        if (i[5] == null) {
-            p = 0.0
-        } else if ((i[5] as Double) <= 0.62121385) {
-            p = 0.0
-        } else if ((i[5] as Double) > 0.62121385) {
-            p = 1.0
-        }
+        p = WekaClassifier.N7d95b67b17(i)
         return p
     }
 }

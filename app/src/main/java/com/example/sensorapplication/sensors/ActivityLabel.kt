@@ -5,5 +5,6 @@ enum class ActivityLabel(val displayName: String) {
     STILLSTAND("Stillstand"),
     LAUFEN("Laufen"),
     RENNEN("Rennen"),
-    RADFAHREN("Radfahren")
+    RADFAHREN("Radfahren"),
+    AUTO("Auto")
 }
