@@ -4,46 +4,79 @@
 #include <CM_BMA456.h>
 #include "secrets.h"
 
-// ─── Konfiguration ────────────────────────────────────────────────────────────
+// ---------- Konfiguration ----------
 
-#define APN              "iot.1nce.net"
-#define BROKER           "sr-labor.ddns.net"
-#define BROKER_PORT      1889
-#define TEAM             "NullPointerSociety"
-#define TOPIC            TEAM "/sensor/accel"
-#define ACCEL_SCALE      16384.0f   // LSB pro g (BMA456, ±2g Modus)
+#define APN          "iot.1nce.net"
+#define BROKER       "sr-labor.ddns.net"
+#define BROKER_PORT  1889
+#define TEAM         "NullPointerSociety"
+#define TOPIC        TEAM "/sensor/accel"
+#define ACCEL_SCALE  16384.0f   // LSB pro g (BMA456, +-2g Modus)
 
-// ─── Modus-Schalter ───────────────────────────────────────────────────────────
-// Einzel-Modus:  jede Messung sofort senden (langsam durch LTE-M Round-Trip)
-// Batch-Modus:   BATCH_SIZE Messungen sammeln, dann einmal senden
+// ---------- Modus waehlen ----------
 //
-//   #define BATCH_MODE auskommentieren → Einzel-Modus
-//   #define BATCH_MODE einkommentieren → Batch-Modus
-#define BATCH_MODE
+// Genau EINE der drei Zeilen aktiv lassen, die anderen zwei auskommentieren!
+// (Der Compiler bricht unten mit einer Fehlermeldung ab, falls das nicht
+// stimmt - dann versehentlich zwei Modi gleichzeitig an oder keiner an.)
+//
+//   MODE_BATCH  -> mehrere Messungen sammeln, dann als ein Paket per
+//                  BG96/LTE-M senden (Standard)
+//   MODE_SINGLE -> jede Messung sofort einzeln per BG96/LTE-M senden
+//                  (einfacher, aber langsamer)
+//   MODE_USB    -> kein BG96/LTE-M, nur "zeit,x,y,z" ueber USB/Serial
+//                  ausgeben. Fuer den Fall dass Modem/SIM nicht gehen,
+//                  wird von bridge/serial_to_mqtt.py abgeholt.
 
-#define SAMPLE_INTERVAL_MS  250    // Abstand zwischen Einzelmessungen (beide Modi)
-#define BATCH_SIZE          10     // Messungen pro Paket (nur Batch-Modus)
+// #define MODE_BATCH
+// #define MODE_SINGLE
+#define MODE_USB
 
-// ─── Objekte ──────────────────────────────────────────────────────────────────
-
-CM_BG96      modem;
-CM_BG96_MQTT mqtt(modem);
-CM_BMA456    accel;
-
-// ─── Zustand ──────────────────────────────────────────────────────────────────
-
-unsigned long lastSampleMs = 0;
-unsigned long unixBase     = 0;   // Unix-Sekunden zum Zeitpunkt der Synchronisation
-unsigned long bootMs       = 0;   // millis() bei der Synchronisation
-unsigned long packetNr     = 0;
-
-#ifdef BATCH_MODE
-struct Sample { unsigned long ts; int16_t x, y, z; };
-static Sample batch[BATCH_SIZE];
-static uint8_t batchCount = 0;
+#if (defined(MODE_BATCH) + defined(MODE_SINGLE) + defined(MODE_USB)) != 1
+#error "Genau einen der drei MODE_... oben aktivieren, nicht mehrere und nicht keinen!"
 #endif
 
-// ─── Hilfsfunktionen ─────────────────────────────────────────────────────────
+#define SAMPLE_INTERVAL_MS  200   // wie oft der Sensor gelesen wird (ms), alle Modi
+
+#ifdef MODE_BATCH
+#define SEND_INTERVAL_MS      5000                        // wie oft gesendet wird (ms)
+#define TX_BATCH_SIZE         6                            // Samples pro Paket
+#define TX_SAMPLE_INTERVAL_MS (SEND_INTERVAL_MS / TX_BATCH_SIZE)
+
+// Achtung: die Bibliothek CM_BG96_MQTT baut den AT-Sendebefehl in einem
+// 256-Byte-Puffer (_cmd in CM_BG96_MQTT.h). Ist das JSON groesser, wird es
+// dort einfach abgeschnitten, ohne Fehlermeldung -> kaputtes JSON am Broker.
+// Deshalb TX_BATCH_SIZE nicht einfach hochsetzen ohne die Payload-Groesse
+// neu zu pruefen (aktuell ca. 220-235 Byte bei 6 Samples).
+static_assert(TX_BATCH_SIZE <= 6, "Payload wird sonst zu gross fuer den BG96-Sendepuffer (256 Byte)");
+#endif
+
+// ---------- globale Objekte ----------
+
+#ifndef MODE_USB
+CM_BG96      modem;
+CM_BG96_MQTT mqtt(modem);
+#endif
+CM_BMA456    accel;
+
+// ---------- globaler Zustand ----------
+
+unsigned long lastSampleMs = 0;
+
+#ifndef MODE_USB
+unsigned long unixBase = 0;   // Unix-Zeit zum Zeitpunkt der Synchronisation
+unsigned long bootMs   = 0;   // millis() zu diesem Zeitpunkt
+unsigned long packetNr = 0;
+#endif
+
+#ifdef MODE_BATCH
+struct Sample { int16_t x, y, z; };
+Sample batch[TX_BATCH_SIZE];
+uint8_t batchCount = 0;
+unsigned long batchT0 = 0;         // Unix-Zeit vom ersten Sample im Paket
+unsigned long lastTxSampleMs = 0;
+#endif
+
+// ---------- Hilfsfunktionen ----------
 
 void halt(const char* reason) {
     Serial.println();
@@ -53,12 +86,14 @@ void halt(const char* reason) {
     while (true) delay(1000);
 }
 
+#ifndef MODE_USB
 unsigned long nowUnix() {
     if (unixBase == 0) return millis() / 1000;
     return unixBase + (millis() - bootMs) / 1000;
 }
+#endif
 
-// SAMD21-Workaround: snprintf unterstützt %f nicht → float manuell formatieren
+// snprintf kann auf dem SAMD21 kein %f -> Float von Hand formatieren
 void formatFloat(char* buf, size_t len, float val) {
     long whole = (long)val;
     long frac  = (long)(fabsf(val - (float)whole) * 10000.0f + 0.5f);
@@ -68,6 +103,7 @@ void formatFloat(char* buf, size_t len, float val) {
         snprintf(buf, len, "%ld.%04ld", whole, frac);
 }
 
+#ifndef MODE_USB
 void syncTime() {
     Serial.print("[4/5] Uhrzeit synchronisieren");
     for (int i = 0; i < 8; i++) {
@@ -81,8 +117,9 @@ void syncTime() {
 
         int yr, mo, dy, hr, mi, sc;
         if (sscanf(p + 1, "%d/%d/%d,%d:%d:%d", &yr, &mo, &dy, &hr, &mi, &sc) != 6) continue;
-        if (yr == 80) continue;
+        if (yr == 80) continue;   // Modem hat noch keine Netzzeit
 
+        // Datum -> Unix-Zeitstempel (Tage seit 1970 berechnen)
         int y = 2000 + yr - (mo <= 2 ? 1 : 0);
         long era = (y >= 0 ? y : y - 399) / 400;
         long yoe = y - era * 400;
@@ -107,8 +144,9 @@ bool connectMqtt() {
     return mqtt.connect(BROKER, BROKER_PORT, modem.getIMEI(),
                         SECRET_MQTT_USER, SECRET_MQTT_PASS);
 }
+#endif
 
-// ─── Setup ───────────────────────────────────────────────────────────────────
+// ---------- Setup ----------
 
 void setup() {
     Serial.begin(115200);
@@ -118,9 +156,11 @@ void setup() {
     Serial.println("================================");
     Serial.println("  NullPointerSociety");
     Serial.println("  LocCheck Asset Tracker");
-#ifdef BATCH_MODE
+#ifdef MODE_USB
+    Serial.println("  Modus    : USB/Serial (kein BG96)");
+#elif defined(MODE_BATCH)
     Serial.print  ("  Modus    : Batch (");
-    Serial.print(BATCH_SIZE); Serial.println(" Samples/Paket)");
+    Serial.print(TX_BATCH_SIZE); Serial.println(" Samples/Paket)");
 #else
     Serial.println("  Modus    : Einzel");
 #endif
@@ -131,6 +171,13 @@ void setup() {
     if (!accel.begin()) halt("BMA456 nicht erreichbar.");
     Serial.println("      OK");
 
+#ifdef MODE_USB
+    Serial.println();
+    Serial.println("USB/Serial-Modus aktiv: kein Modem, keine Netzverbindung.");
+    Serial.println("Ausgabe: millis(),x,y,z ueber Serial");
+    Serial.println("Abholen mit: bridge/serial_to_mqtt.py");
+    Serial.println();
+#else
     Serial.println("[2/5] Modem einschalten (BG96)...");
     if (!modem.powerOn()) halt("BG96 antwortet nicht — Verkabelung prüfen.");
     Serial.print("      OK  (IMEI: "); Serial.print(modem.getIMEI()); Serial.println(")");
@@ -149,17 +196,17 @@ void setup() {
     Serial.print("      OK  ("); Serial.print(BROKER); Serial.print(":"); Serial.print(BROKER_PORT); Serial.println(")");
 
     Serial.println();
-    Serial.println("────────────────────────────────");
-    Serial.print  ("  Topic    : "); Serial.println(TOPIC);
-    Serial.print  ("  Intervall: "); Serial.print(SAMPLE_INTERVAL_MS); Serial.println(" ms");
-#ifdef BATCH_MODE
-    Serial.print  ("  Batch    : "); Serial.print(BATCH_SIZE); Serial.println(" Samples");
+    Serial.print("Topic    : "); Serial.println(TOPIC);
+    Serial.print("Intervall: "); Serial.print(SAMPLE_INTERVAL_MS); Serial.println(" ms");
+#ifdef MODE_BATCH
+    Serial.print("Sendetakt: alle "); Serial.print(SEND_INTERVAL_MS);
+    Serial.print("ms, "); Serial.print(TX_BATCH_SIZE); Serial.println(" Samples/Paket");
 #endif
-    Serial.println("────────────────────────────────");
     Serial.println();
+#endif
 }
 
-// ─── Loop ────────────────────────────────────────────────────────────────────
+// ---------- Loop ----------
 
 void loop() {
     if (millis() - lastSampleMs < SAMPLE_INTERVAL_MS) return;
@@ -167,37 +214,62 @@ void loop() {
 
     int16_t rawX, rawY, rawZ;
     if (!accel.read(rawX, rawY, rawZ)) {
+#ifndef MODE_USB
         Serial.println("[WARN] Sensor-Lesefehler — überspringe.");
+#endif
         return;
     }
 
-#ifdef BATCH_MODE
+#ifdef MODE_USB
 
-    // Sample in Puffer speichern
-    batch[batchCount++] = {nowUnix(), rawX, rawY, rawZ};
+    // Eine Zeile "zeit,x,y,z" pro Messung, genau das Format das
+    // bridge/serial_to_mqtt.py erwartet. Der Zeitstempel wird von der
+    // Bridge sowieso durch die Laptop-Uhrzeit ersetzt, millis() reicht.
+    char sx[12], sy[12], sz[12];
+    formatFloat(sx, sizeof(sx), rawX / ACCEL_SCALE);
+    formatFloat(sy, sizeof(sy), rawY / ACCEL_SCALE);
+    formatFloat(sz, sizeof(sz), rawZ / ACCEL_SCALE);
+
+    Serial.print(millis()); Serial.print(',');
+    Serial.print(sx); Serial.print(',');
+    Serial.print(sy); Serial.print(',');
+    Serial.println(sz);
+
+#elif defined(MODE_BATCH)
+
+    // Nur alle TX_SAMPLE_INTERVAL_MS ein Sample ins Paket uebernehmen,
+    // auch wenn der Sensor oefter (SAMPLE_INTERVAL_MS) gelesen wird.
+    if (millis() - lastTxSampleMs < TX_SAMPLE_INTERVAL_MS) return;
+    lastTxSampleMs = millis();
+
+    if (batchCount == 0) batchT0 = nowUnix();
+    batch[batchCount++] = {rawX, rawY, rawZ};
     Serial.print("[sample "); Serial.print(batchCount);
-    Serial.print("/"); Serial.print(BATCH_SIZE); Serial.println("]");
+    Serial.print("/"); Serial.print(TX_BATCH_SIZE); Serial.println("]");
 
-    if (batchCount < BATCH_SIZE) return;    // Puffer noch nicht voll
+    if (batchCount < TX_BATCH_SIZE) return;   // Paket noch nicht voll
 
-    // Batch-JSON bauen: {"user":"...","unit":"g","samples":[{"t":...,"x":...},…]}
-    char payload[640];
+    // Kompaktes JSON: ein gemeinsamer Zeitstempel + festes Delta statt
+    // eines Zeitstempels pro Sample, Werte als [x,y,z]-Array statt Objekt.
+    // Bleibt so auch mit TX_BATCH_SIZE Samples sicher unter 256 Byte:
+    // {"user":"...","unit":"g","t0":...,"dt_ms":...,"xyz":[[x,y,z],...]}
+    char payload[288];
     int pos = snprintf(payload, sizeof(payload),
-        "{\"user\":\"%s\",\"unit\":\"g\",\"samples\":[", TEAM);
+        "{\"user\":\"%s\",\"unit\":\"g\",\"t0\":%lu,\"dt_ms\":%d,\"xyz\":[",
+        TEAM, batchT0, (int)TX_SAMPLE_INTERVAL_MS);
 
-    for (uint8_t i = 0; i < BATCH_SIZE; i++) {
+    for (uint8_t i = 0; i < TX_BATCH_SIZE; i++) {
         char sx[12], sy[12], sz[12];
         formatFloat(sx, sizeof(sx), batch[i].x / ACCEL_SCALE);
         formatFloat(sy, sizeof(sy), batch[i].y / ACCEL_SCALE);
         formatFloat(sz, sizeof(sz), batch[i].z / ACCEL_SCALE);
         pos += snprintf(payload + pos, sizeof(payload) - pos,
-            "%s{\"t\":%lu,\"x\":%s,\"y\":%s,\"z\":%s}",
-            i ? "," : "", batch[i].ts, sx, sy, sz);
+            "%s[%s,%s,%s]", i ? "," : "", sx, sy, sz);
     }
     snprintf(payload + pos, sizeof(payload) - pos, "]}");
     batchCount = 0;
 
-#else
+#else // MODE_SINGLE
 
     float ax = rawX / ACCEL_SCALE;
     float ay = rawY / ACCEL_SCALE;
@@ -220,11 +292,13 @@ void loop() {
 
 #endif
 
+#ifndef MODE_USB
     packetNr++;
     bool ok = mqtt.publish(TOPIC, payload);
 
     Serial.print("[#"); Serial.print(packetNr); Serial.println("]");
     Serial.print("  Payload : "); Serial.println(payload);
+    Serial.print("  Groesse : "); Serial.print(strlen(payload)); Serial.println(" Byte");
     Serial.print("  Gesendet: "); Serial.println(ok ? "OK" : "FEHLER");
     Serial.println();
 
@@ -238,4 +312,5 @@ void loop() {
             Serial.println("  Reconnect fehlgeschlagen.");
         }
     }
+#endif
 }

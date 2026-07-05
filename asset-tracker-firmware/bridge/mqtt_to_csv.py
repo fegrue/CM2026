@@ -15,8 +15,9 @@ BROKER  = "sr-labor.ddns.net"
 PORT    = 1889
 TOPIC   = "NullPointerSociety/sensor/accel"
 
-HERE    = os.path.dirname(os.path.abspath(__file__))
-SECRETS = os.path.join(HERE, "..", "src", "secrets.h")
+HERE     = os.path.dirname(os.path.abspath(__file__))
+SECRETS  = os.path.join(HERE, "..", "src", "secrets.h")
+CAPTURES = os.path.join(HERE, "captures")
 
 CSV_HEADER = ["timestamp_unix", "datetime_utc", "accel_x_g", "accel_y_g", "accel_z_g", "unit", "source"]
 
@@ -38,7 +39,8 @@ def ts_to_iso(ts):
 
 
 def default_filename():
-    return "accel_" + time.strftime("%Y%m%d_%H%M%S") + ".csv"
+    os.makedirs(CAPTURES, exist_ok=True)
+    return os.path.join(CAPTURES, "accel_" + time.strftime("%Y%m%d_%H%M%S") + ".csv")
 
 
 def run(outfile, topic):
@@ -72,7 +74,21 @@ def run(outfile, topic):
         unit   = data.get("unit", "g")
         source = data.get("user", "")
 
-        # Batch-Format: {"user":..., "unit":..., "samples":[{"t":..., "x":..., "y":..., "z":...}, ...]}
+        # Kompaktes Batch-Format: {"user":..., "unit":..., "t0":..., "dt_ms":..., "xyz":[[x,y,z], ...]}
+        if "xyz" in data:
+            t0     = data.get("t0", 0)
+            dt_ms  = data.get("dt_ms", 0)
+            points = data["xyz"]
+            for i, (x, y, z) in enumerate(points):
+                ts = t0 + (i * dt_ms) // 1000
+                writer.writerow([ts, ts_to_iso(ts), x, y, z, unit, source])
+            f.flush()
+            count[0] += len(points)
+            last_ts = t0 + ((len(points) - 1) * dt_ms) // 1000 if points else t0
+            print(f"  [batch +{len(points):>2} = {count[0]:>5}] {ts_to_iso(last_ts)}")
+            return
+
+        # Aelteres Batch-Format: {"user":..., "unit":..., "samples":[{"t":..., "x":..., "y":..., "z":...}, ...]}
         if "samples" in data:
             samples = data["samples"]
             for s in samples:
@@ -118,7 +134,7 @@ def run(outfile, topic):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="MQTT-Daten als CSV speichern")
     ap.add_argument("-o", "--output", default=None,
-                    help="Ausgabedatei (Standard: accel_DATUM_UHRZEIT.csv)")
+                    help="Ausgabedatei (Standard: bridge/captures/accel_DATUM_UHRZEIT.csv)")
     ap.add_argument("--topic", default=TOPIC,
                     help=f"MQTT-Topic (Standard: {TOPIC})")
     args = ap.parse_args()
