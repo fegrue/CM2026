@@ -17,6 +17,7 @@
 // #define MODE_BATCH
 // #define MODE_SINGLE
 #define MODE_USB
+
 #if (defined(MODE_BATCH) + defined(MODE_SINGLE) + defined(MODE_USB)) != 1
 #error "Genau einen der drei MODE_... oben aktivieren, nicht mehrere und nicht keinen!"
 #endif
