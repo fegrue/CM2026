@@ -4,14 +4,6 @@
 			"path": "../.."
 		},
 		{
-			"name": "HelloWorld",
-			"path": "../../../PlatformIO/Projects/HelloWorld"
-		},
-		{
-			"name": "asset-tracker-firmware",
-			"path": "../../../PlatformIO/Projects/asset-tracker-firmware"
-		},
-		{
 			"name": "asset-tracker-firmware",
 			"path": "."
 		}
