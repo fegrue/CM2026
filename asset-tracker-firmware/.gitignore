@@ -8,5 +8,5 @@
 src/secrets.h
 
 # Lokale MQTT-Mitschnitte (mqtt_to_csv.py) nicht committen
-bridge/captures/*.csv
+#bridge/captures/*.csv
 Context aware and Mobile Applications.code-workspace
