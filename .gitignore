@@ -10,6 +10,8 @@ local.properties
 
 # Android Studio generated files and folders
 captures/
+!asset-tracker-firmware/bridge/captures/
+!asset-tracker-firmware/bridge/captures/*.csv
 .externalNativeBuild/
 .cxx/
 *.aab
