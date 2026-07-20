@@ -1,0 +1,16 @@
+{
+  "name": "CM_BG96_HTTP",
+  "version": "1.0.0",
+  "description": "HTTP GET/POST and UFS file operations via the Quectel BG96 cellular modem. Requires CM_BG96.",
+  "keywords": ["http", "cellular", "bg96", "lte-m", "file", "ufs", "cm"],
+  "authors": [
+    { "name": "HS Bochum" }
+  ],
+  "repository": { "type": "git" },
+  "frameworks": ["arduino"],
+  "platforms": ["atmelsam"],
+  "dependencies": [
+    { "name": "CM_BG96" }
+  ],
+  "build": { "libArchive": false }
+}

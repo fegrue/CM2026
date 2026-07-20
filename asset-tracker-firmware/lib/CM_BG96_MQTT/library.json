@@ -1,0 +1,16 @@
+{
+  "name": "CM_BG96_MQTT",
+  "version": "1.0.0",
+  "description": "MQTT 3.1.1 client over the Quectel BG96 cellular modem (LTE-M/NB-IoT/GSM). Requires CM_BG96.",
+  "keywords": ["mqtt", "cellular", "bg96", "lte-m", "nb-iot", "cm"],
+  "authors": [
+    { "name": "HS Bochum" }
+  ],
+  "repository": { "type": "git" },
+  "frameworks": ["arduino"],
+  "platforms": ["atmelsam"],
+  "dependencies": [
+    { "name": "CM_BG96" }
+  ],
+  "build": { "libArchive": false }
+}

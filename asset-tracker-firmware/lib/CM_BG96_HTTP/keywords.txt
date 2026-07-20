@@ -1,0 +1,18 @@
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+CM_BG96_HTTP	KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+setDebugStream	KEYWORD2
+begin	KEYWORD2
+get	KEYWORD2
+post	KEYWORD2
+deleteFile	KEYWORD2
+listFiles	KEYWORD2
+openFile	KEYWORD2
+closeFile	KEYWORD2
+seekFile	KEYWORD2
+writeFile	KEYWORD2

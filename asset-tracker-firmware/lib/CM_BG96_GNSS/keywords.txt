@@ -1,0 +1,19 @@
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+CM_BG96_GNSS	KEYWORD1
+CM_BG96_Fix	KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+setDebugStream	KEYWORD2
+begin	KEYWORD2
+end	KEYWORD2
+getFix	KEYWORD2
+enableAGPS	KEYWORD2
+updateAssistanceData	KEYWORD2
+
+#######################################
+# Constants (LITERAL1)
+#######################################

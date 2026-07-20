@@ -1,0 +1,43 @@
+#######################################
+# Datatypes (KEYWORD1)
+#######################################
+CM_BMA456	KEYWORD1
+
+#######################################
+# Methods and Functions (KEYWORD2)
+#######################################
+begin	KEYWORD2
+read	KEYWORD2
+enableAccel	KEYWORD2
+enableAdvancedPowerSave	KEYWORD2
+setupAutoLowPower	KEYWORD2
+setupFIFO	KEYWORD2
+readFIFO	KEYWORD2
+flushFIFO	KEYWORD2
+fifoLength	KEYWORD2
+setMotionConfig	KEYWORD2
+setHighGConfig	KEYWORD2
+readInterruptStatus	KEYWORD2
+setDebugStream	KEYWORD2
+
+#######################################
+# Enumerations (KEYWORD2)
+#######################################
+G2	KEYWORD2
+G4	KEYWORD2
+G8	KEYWORD2
+G16	KEYWORD2
+ODR_100HZ	KEYWORD2
+ODR_200HZ	KEYWORD2
+ODR_50HZ	KEYWORD2
+ODR_25HZ	KEYWORD2
+AVG4	KEYWORD2
+CIC_AVERAGING	KEYWORD2
+
+#######################################
+# Constants (LITERAL1)
+#######################################
+CM_BMA456_THRESHOLD_MG	LITERAL1
+CM_BMA456_DURATION_MS	LITERAL1
+CM_BMA456_HG_THRESHOLD_MG	LITERAL1
+CM_BMA456_HG_DURATION_MS	LITERAL1
