@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.sensorapplication.ui.GpsInfoCard
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -48,6 +49,9 @@ fun SensorDashboard(
 ) {
     val samples by viewModel.samples.collectAsState()
     val latest by viewModel.latestSample.collectAsState()
+    val gpsSpeed by viewModel.gpsSpeed.collectAsState()
+    val locationName by viewModel.locationName.collectAsState()
+    val gpsLocation by viewModel.gpsLocation.collectAsState()
 
     Column(
         modifier = Modifier
@@ -103,6 +107,13 @@ fun SensorDashboard(
                 )
             }
         }
+
+        GpsInfoCard(
+            speedKmh = gpsSpeed * 3.6f,
+            locationName = locationName,
+            accuracyM = gpsLocation?.accuracy,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Text(
             text = "Letzte Einträge",
@@ -316,3 +327,4 @@ private val timeFormatter: DateTimeFormatter = DateTimeFormatter
 
 private fun Float.format(decimals: Int): String =
     String.format(Locale.getDefault(), "%.${decimals}f", this)
+

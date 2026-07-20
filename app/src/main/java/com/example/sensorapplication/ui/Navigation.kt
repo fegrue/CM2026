@@ -18,16 +18,18 @@ import com.example.sensorapplication.sensors.SensorViewModel
 
 sealed class Screen(val route: String, val label: String) {
     object Monitor : Screen("monitor", "Monitor")
+    object Cycling : Screen("cycling", "Fahrrad")
+    object Running : Screen("running", "Laufen")
     object Recording : Screen("recording", "Aufnahme")
     object Data : Screen("data", "Daten")
 }
 
-private val screens = listOf(Screen.Monitor, Screen.Recording, Screen.Data)
+private val screens = listOf(Screen.Monitor, Screen.Cycling, Screen.Running, Screen.Recording, Screen.Data)
 
 @Composable
-fun AppNavigation() {
+fun AppNavigation(sensorViewModel: SensorViewModel = viewModel()) {
     val navController = rememberNavController()
-    val viewModel: SensorViewModel = viewModel()
+    val viewModel = sensorViewModel
 
     Scaffold(
         bottomBar = {
@@ -54,6 +56,12 @@ fun AppNavigation() {
         NavHost(navController = navController, startDestination = Screen.Monitor.route) {
             composable(Screen.Monitor.route) {
                 SensorDashboard(viewModel = viewModel, contentPadding = innerPadding)
+            }
+            composable(Screen.Cycling.route) {
+                CyclingScreen(viewModel = viewModel, contentPadding = innerPadding)
+            }
+            composable(Screen.Running.route) {
+                RunningScreen(viewModel = viewModel, contentPadding = innerPadding)
             }
             composable(Screen.Recording.route) {
                 RecordingScreen(viewModel = viewModel, contentPadding = innerPadding)
